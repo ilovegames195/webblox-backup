@@ -5,17 +5,12 @@
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { Readable } from "node:stream";
-import { logging, server as wisp } from "@mercuryworkshop/wisp-js/server";
 import { BLOX_PREFIX, createBloxHandler } from "./server/blox";
 
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.HOST || "127.0.0.1";
 
-// The page's epoxy client opens TLS to Roblox through this; nothing else is
-// reachable, so the server is not an open proxy.
-wisp.options.hostname_whitelist = [/(^|\.)(roblox\.com|rbxcdn\.com|robloxlabs\.com)$/i];
-wisp.options.port_whitelist = [443];
-logging.set_level(logging.WARN);
+// Security review: no Wisp relay is enabled.
 
 const handleBlox = createBloxHandler({
   host: resolve(import.meta.dir, "webblox"),
@@ -28,7 +23,7 @@ const server = createServer(async (req, res) => {
   let response: Response;
   if (url.pathname === "/" || url.pathname === BLOX_PREFIX.slice(0, -1)) {
     response = new Response(null, { status: 308, headers: { location: `${BLOX_PREFIX}${url.search}` } });
-  } else if (url.pathname.startsWith(BLOX_PREFIX)) {
+  } else if (url.pathname === `${BLOX_PREFIX}index.html` || url.pathname === BLOX_PREFIX || url.pathname === `${BLOX_PREFIX}host.js` || url.pathname === `${BLOX_PREFIX}host.css`) {
     const headers = new Headers();
     for (const [name, value] of Object.entries(req.headers)) if (typeof value === "string") headers.set(name, value);
     const abort = new AbortController();
@@ -42,9 +37,6 @@ const server = createServer(async (req, res) => {
   else res.end();
 });
 
-server.on("upgrade", (req, socket, head) => {
-  if (req.url?.startsWith("/wisp/")) wisp.routeRequest(req, socket, head);
-  else socket.destroy();
-});
+server.on("upgrade", (_req, socket) => { socket.destroy(); });
 
 server.listen(PORT, HOST, () => console.log(`[webblox] http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}/blox/`));
