@@ -294,9 +294,12 @@ navigator.serviceWorker.startMessages();
 
 // ---- Session ------------------------------------------------------------------
 
+let lastAuthStatus = 0;
 async function sessionAccepted() {
   const result = await upstream({ url: SESSION_CHECK, method: "GET", headers: [], body: null });
-  return result.status === 200;
+  lastAuthStatus = result.status;
+console.info("[Auth] HTTP", lastAuthStatus);
+return result.status === 200;
 }
 
 // A Scramjet 2 browser on this origin (its controller) keeps its cookie jar in
@@ -397,7 +400,7 @@ function askForSession(expired) {
         return fail(`Couldn't reach Roblox: ${err.message || err}`);
       }
       submit.disabled = false;
-      if (!accepted) return fail(pasted ? "Roblox rejected that session." : "The sign-in in this site's proxy browser has expired. Sign in there again.");
+      if (!accepted) return fail(pasted ? `Roblox authentication failed: HTTP ${lastAuthStatus}` : "The sign-in in this site's proxy browser has expired. Sign in there again.");
       shade.remove();
       resolve();
     });

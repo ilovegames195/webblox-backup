@@ -1,7 +1,7 @@
 // Pull Roblox's official browser client (binary type "WebClientApp") from
 // setup.rbxcdn.com into vendor/webblox/engine/, plus a pinned copy of its live
 // FFlags. The engine is an Emscripten build: WasmPlayer.js boots WebClient.js +
-// WebClient.wasm and prefetches every file listed in WebClient.metadata.json
+// WebClient.wasm and prefetches every file listed in WebClient.fsindex.txt
 // from the same base URL.
 //
 // Run: bun run fetch:webblox [version-xxxxxxxxxxxxxxxx]
@@ -26,7 +26,7 @@ const CLIENT_VERSION_URL = `https://clientsettings.roblox.com/v2/client-version/
 const FLAGS_URL = `https://clientsettingscdn.roblox.com/v2/settings/application/${BINARY_TYPE}`;
 const CDN = "https://setup.rbxcdn.com/webclient";
 // Loaded by WasmPlayer.js by name; everything else comes from the metadata list.
-const CORE = ["WasmPlayer.js", "WebClient.js", "WebClient.wasm", "WebClient.metadata.json", "audio-processor-fast.js"];
+const CORE = ["WasmPlayer.js", "WebClient.js", "WebClient.wasm", "WebClient.fsindex.txt", "audio-processor-fast.js"];
 const CONCURRENCY = 16;
 const RETRIES = 3;
 const VERSION_RE = /^version-[0-9a-f]{16}$/;
@@ -131,8 +131,8 @@ async function main() {
     console.log(`[webblox] gzipped ${name} (${((await sizeOnDisk(`${path}.gz`)) / 1e6).toFixed(1)} MB)`);
   }
 
-  const metadata = JSON.parse(await readFile(join(OUT, "WebClient.metadata.json"), "utf8"));
-  if (!Array.isArray(metadata)) throw new Error("WebClient.metadata.json is not a file list");
+  const metadata = parseIndex(await readFile(join(OUT, "WebClient.fsindex.txt"), "utf8"));
+  if (!Array.isArray(metadata)) throw new Error("WebClient.fsindex.txt is not a file list");
   const files = metadata.filter(entry => {
     // Paths are rooted at the engine base; refuse anything that would escape OUT.
     const ok = typeof entry?.path === "string" && entry.path.startsWith("/") && !entry.path.split("/").includes("..");
@@ -164,3 +164,23 @@ main().catch(err => {
   console.error(`[webblox] ${err.message}`);
   process.exit(1);
 });
+
+function parseIndex(text) {
+  const lines = text.trimEnd().split(/\r?\n/);
+  if (lines.shift() !== 'rbxfsindex 1')
+    throw new Error('Invalid index header');
+  let previous = Buffer.alloc(0);
+  return lines.map(line => {
+    const [prefix, suffix, size] = line.split('\t');
+    const n = Number(prefix);
+    if (!Number.isInteger(n) || n < 0 ||
+        n > previous.length || suffix === undefined ||
+        !/^\d+$/.test(size))
+      throw new Error('Invalid index entry');
+    previous = Buffer.concat([
+      previous.subarray(0, n),
+      Buffer.from(suffix)
+    ]);
+    return {path: previous.toString(), size: Number(size)};
+  });
+}
